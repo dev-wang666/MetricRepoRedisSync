@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+                             http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.monitor</groupId>
+    <artifactId>monitor-udf</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+    <name>monitor-udf</name>
+    <description>Device Monitor UDF/UDTF for Flink SQL</description>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <flink.version>2.2.1</flink.version>
+        <lettuce.version>6.2.2.RELEASE</lettuce.version>
+    </properties>
+
+    <dependencies>
+        <!-- Flink Table API: provided by cluster, NOT bundled -->
+        <dependency>
+            <groupId>org.apache.flink</groupId>
+            <artifactId>flink-table-api-java</artifactId>
+            <version>${flink.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Flink Table Planner: needed at compile time for function hints -->
+        <dependency>
+            <groupId>org.apache.flink</groupId>
+            <artifactId>flink-table-planner-loader</artifactId>
+            <version>${flink.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Flink Core Types: provided by cluster -->
+        <dependency>
+            <groupId>org.apache.flink</groupId>
+            <artifactId>flink-core</artifactId>
+            <version>${flink.version}</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Jackson Databind: UDTF 解析 JSON 使用，Flink 集群运行时已提供，provided 不打包 -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>2.18.2</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Lettuce Redis Client: EXCLUDE all Netty transitive dependencies, use Flink cluster's Netty instead -->
+        <dependency>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+            <version>${lettuce.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>io.netty</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.projectreactor</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.reactivestreams</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- MariaDB JDBC Driver: 指标库维表 Lookup 用。
+             provided 不打包进 fat-jar，由 Flink 集群 lib/plugins 提供 flink-connector-jdbc + mariadb-java-client -->
+        <dependency>
+            <groupId>org.mariadb.jdbc</groupId>
+            <artifactId>mariadb-java-client</artifactId>
+            <version>3.3.3</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- MySQL Connector/J: 变更消费者(MetricRepoRedisSync)直连 collector.metric_repo 用。
+             非 provided，随 fat-jar 发布 -->
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <version>8.3.0</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>monitor-udf</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.11.0</version>
+                <configuration>
+                    <!-- 使用 release=17：即便在 JDK 21 上编译，也用 JDK 17 的 API 签名与字节码级别，
+                         与 Flink 集群 JDK 17 对齐，彻底规避高版本 API 兼容性问题 -->
+                    <release>17</release>
+                    <encoding>UTF-8</encoding>
+                </configuration>
+            </plugin>
+
+            <!-- maven-shade-plugin: 将Lettuce+Netty重定位(shading)避免与Flink内置Netty冲突 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.5.1</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <!-- 不生成pom文件，避免污染 -->
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <!-- artifactSet: 只包含需要的依赖，排除Flink核心依赖和所有Netty相关包 -->
+                            <artifactSet>
+                                <includes>
+                                    <include>com.monitor:*</include>
+                                    <include>io.lettuce:*</include>
+                                    <include>com.mysql:*</include>
+                                </includes>
+                                <excludes>
+                                    <exclude>io.netty:*</exclude>
+                                    <exclude>io.projectreactor:*</exclude>
+                                    <exclude>org.reactivestreams:*</exclude>
+                                </excludes>
+                            </artifactSet>
+                            <!-- filter: 排除签名文件避免校验失败 -->
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                            <!-- relocation: 已排除Netty/Reactor/ReactiveStreams，无需重定位 -->
+                            <relocations>
+                            </relocations>
+                            <!-- 转换器配置 -->
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer"/>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <!-- 独立进程打包 profile：mvn -Psync clean package
+         产物 target/monitor-sync.jar 为自包含 jar（Main-Class=MetricRepoRedisSync，
+         内嵌 lettuce+netty+reactor+mysql+jackson+protobuf+slf4j），可 java -jar 直接运行于
+         任何能访问 MySQL/Redis 的节点。主 jar monitor-udf.jar（Flink 集群用）不受影响。 -->
+    <profiles>
+        <profile>
+            <id>sync</id>
+            <dependencies>
+                <!-- 主 jar 为规避 Flink 冲突而排除/不打包的运行时依赖，仅 sync 独立进程需要 -->
+                <dependency>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-all</artifactId>
+                    <version>4.1.104.Final</version>
+                </dependency>
+                <dependency>
+                    <groupId>io.projectreactor</groupId>
+                    <artifactId>reactor-core</artifactId>
+                    <version>3.5.11</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.reactivestreams</groupId>
+                    <artifactId>reactive-streams</artifactId>
+                    <version>1.0.4</version>
+                </dependency>
+                <!-- base 依赖里 jackson 是 provided（Flink 提供），但独立进程没有 Flink 兜底，
+                     此处显式改为 compile 覆盖，确保打入 sync jar -->
+                <dependency>
+                    <groupId>com.fasterxml.jackson.core</groupId>
+                    <artifactId>jackson-databind</artifactId>
+                    <version>2.18.2</version>
+                </dependency>
+                <!-- mysql-connector-j 连 MySQL8 caching_sha2_password 认证所需 -->
+                <dependency>
+                    <groupId>com.google.protobuf</groupId>
+                    <artifactId>protobuf-java</artifactId>
+                    <version>3.21.9</version>
+                </dependency>
+                <!-- 独立进程无 Flink 提供 slf4j 绑定，否则日志静默丢弃 -->
+                <dependency>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-simple</artifactId>
+                    <version>1.7.36</version>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-shade-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>shade-sync</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>shade</goal>
+                                </goals>
+                                <configuration>
+                                    <outputFile>${project.build.directory}/monitor-sync.jar</outputFile>
+                                    <createDependencyReducedPom>false</createDependencyReducedPom>
+                                    <!-- jackson 是 provided 但 sync 需要，显式打入 -->
+                                    <keepDependenciesWithProvidedScope>true</keepDependenciesWithProvidedScope>
+                                    <artifactSet>
+                                        <includes>
+                                            <include>com.monitor:*</include>
+                                            <include>io.lettuce:*</include>
+                                            <include>io.netty:*</include>
+                                            <include>io.projectreactor:*</include>
+                                            <include>org.reactivestreams:*</include>
+                                            <include>com.mysql:*</include>
+                                            <include>com.google.protobuf:*</include>
+                                            <include>com.fasterxml.jackson.core:*</include>
+                                            <include>org.slf4j:*</include>
+                                        </includes>
+                                    </artifactSet>
+                                    <filters>
+                                        <filter>
+                                            <artifact>*:*</artifact>
+                                            <excludes>
+                                                <exclude>META-INF/*.SF</exclude>
+                                                <exclude>META-INF/*.DSA</exclude>
+                                                <exclude>META-INF/*.RSA</exclude>
+                                            </excludes>
+                                        </filter>
+                                    </filters>
+                                    <transformers>
+                                        <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                            <mainClass>com.monitor.redis.MetricRepoRedisSync</mainClass>
+                                        </transformer>
+                                        <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                                    </transformers>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

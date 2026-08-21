@@ -1,0 +1,19 @@
++---------------+---------------------+------+-----+---------+----------------+
+| Field         | Type                | Null | Key | Default | Extra          |
++---------------+---------------------+------+-----+---------+----------------+
+| id            | bigint(20) unsigned | NO   | PRI | NULL    | auto_increment |
+| created_at    | datetime(3)         | YES  |     | NULL    |                |
+| updated_at    | datetime(3)         | YES  |     | NULL    |                |
+| deleted_at    | datetime(3)         | YES  | MUL | NULL    |                |
+| uid           | varchar(36)         | NO   | UNI |         |                |
+| name          | varchar(255)        | NO   |     | NULL    |                |
+| key           | varchar(255)        | NO   | UNI | NULL    |                |
+| unit          | varchar(255)        | NO   |     | NULL    |                |
+| description   | text                | YES  |     | NULL    |                |
+| json_data     | text                | YES  |     | NULL    |                |
+| value_mapping | text                | NO   |     | NULL    |                |
+| enabled       | tinyint(1)          | NO   |     | NULL    |                |
+| interval      | varchar(50)         | NO   |     | NULL    |                |
+| data_type     | varchar(10)         | NO   |     | NULL    |                |
+| parent_uid    | varchar(36)         | YES  |     | NULL    |                |
++---------------+---------------------+------+-----+---------+----------------+

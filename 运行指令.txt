@@ -1,0 +1,8 @@
+前台运行：
+/usr/lib/jvm/java-17-openjdk-amd64/bin/java -jar /mnt/e/Flink/89212/target/monitor-sync.jar
+
+后台运行：
+nohup /usr/lib/jvm/java-17-openjdk-amd64/bin/java -jar /mnt/e/Flink/89212/target/monitor-sync.jar > sync.log 2>&1 &
+
+终止：
+pkill -f MetricRepoRedisSync

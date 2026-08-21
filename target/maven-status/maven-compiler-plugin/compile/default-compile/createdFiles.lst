@@ -1,0 +1,4 @@
+com\monitor\udf\ExtractExtTagsUdf.class
+com\monitor\udtf\ExplodeFieldsUdtf.class
+com\monitor\redis\MetricRepoRedisSync$RepoRow.class
+com\monitor\redis\MetricRepoRedisSync.class
